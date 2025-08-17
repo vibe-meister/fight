@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Pokémon-Style Battler</title>
+  <style>
+    canvas { border: 1px solid black; image-rendering: pixelated; }
+    body { display: flex; flex-direction: column; align-items: center; font-family: Arial; }
+    p { margin: 10px; }
+  </style>
+</head>
+<body>
+  <h2>Pokémon-Style Battle Game</h2>
+  <p>Use Arrow keys to navigate the move menu, Enter to select a move. Defeat the enemy Aquion!</p>
+  <canvas id="battleCanvas" width="512" height="384"></canvas>
+  <script>
+    const canvas = document.getElementById('battleCanvas');
+    const ctx = canvas.getContext('2d');
+
+    // Game state
+    const playerMon = {
+      name: 'Flareon',
+      type: 'fire',
+      hp: 100,
+      maxHP: 100,
+      attack: 80,
+      defense: 60,
+      speed: 65,
+      moves: [
+        { name: 'Tackle', type: 'normal', power: 40, accuracy: 0.95 },
+        { name: 'Fire Blast', type: 'fire', power: 80, accuracy: 0.85 },
+        { name: 'Growl', type: 'normal', power: 0, accuracy: 1.0, effect: 'lowerAttack' },
+        { name: 'Ember', type: 'fire', power: 40, accuracy: 0.95 }
+      ],
+      phase: 0 // For animation
+    };
+    const enemyMon = {
+      name: 'Aquion',
+      type: 'water',
+      hp: 100,
+      maxHP: 100,
+      attack: 70,
+      defense: 70,
+      speed: 75,
+      moves: [
+        { name: 'Tackle', type: 'normal', power: 40, accuracy: 0.95 },
+        { name: 'Water Pulse', type: 'water', power: 60, accuracy: 0.90 },
+        { name: 'Growl', type: 'normal', power: 0, accuracy: 1.0, effect: 'lowerAttack' },
+        { name: 'Bubble', type: 'water', power: 40, accuracy: 0.95 }
+      ],
+      phase: 0
+    };
+    let gameState = 'menu'; // 'menu', 'playerTurn', 'enemyTurn', 'animate', 'gameOver'
+    let selectedMove = 0;
+    let message = 'What will Flareon do?';
+    let globalPhase = 0;
+    let attackAnimation = { active: false, type: '', timer: 0, x: 0, y: 0 };
+
+    // Keyboard controls
+    const keys = { ArrowUp: false, ArrowDown: false, ArrowLeft: false, ArrowRight: false, Enter: false };
+    document.addEventListener('keydown', (e) => { if (keys.hasOwnProperty(e.key)) keys[e.key] = true; });
+    document.addEventListener('keyup', (e) => { if (keys.hasOwnProperty(e.key)) keys[e.key] = false; });
+
+    // Drawing functions
+    function drawFlareon(x, y, phase) {
+      const offsetY = Math.sin(phase) * 3; // Bobbing animation
+      ctx.save();
+      ctx.translate(x + 32, y + 32 + offsetY);
+      ctx.scale(0.5, 0.5); // 64x64 sprite
+      const grad = ctx.createRadialGradient(0, 0, 10, 0, 0, 60);
+      grad.addColorStop(0, '#FF4500');
+      grad.addColorStop(0.5, '#FF0000');
+      grad.addColorStop(1, '#8B0000');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(0, -20);
+      ctx.bezierCurveTo(20, -20, 40, 0, 40, 20);
+      ctx.bezierCurveTo(40, 40, 20, 60, 0, 60);
+      ctx.bezierCurveTo(-20, 60, -40, 40, -40, 20);
+      ctx.bezierCurveTo(-40, 0, -20, -20, 0, -20);
+      ctx.fill();
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = '#FFD700';
+      ctx.beginPath();
+      ctx.arc(-20, -10, 5, 0, Math.PI * 2);
+      ctx.arc(20, -10, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#000000';
+      ctx.beginPath();
+      ctx.arc(-20, -10, 2, 0, Math.PI * 2);
+      ctx.arc(20, -10, 2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+      ctx.beginPath();
+      ctx.arc(-19, -11, 1, 0, Math.PI * 2);
+      ctx.arc(19, -11, 1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#FFA500';
+      ctx.beginPath();
+      ctx.moveTo(0, 20 + Math.sin(phase) * 2);
+      ctx.quadraticCurveTo(10, 30, 20, 20);
+      ctx.quadraticCurveTo(10, 10, 0, 20);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(0, 20 + Math.cos(phase) * 2);
+      ctx.quadraticCurveTo(-10, 30, -20, 20);
+      ctx.quadraticCurveTo(-10, 10, 0, 20);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+      ctx.beginPath();
+      ctx.ellipse(0, 50, 30, 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function drawAquion(x, y, phase) {
+      const offsetY = Math.sin(phase + 1) * 3; // Bobbing animation
+      ctx.save();
+      ctx.translate(x + 32, y + 32 + offsetY);
+      ctx.scale(0.5, 0.5); // 64x64 sprite
+      const grad = ctx.createRadialGradient(0, 0, 10, 0, 0, 60);
+      grad.addColorStop(0, '#00B7EB');
+      grad.addColorStop(0.5, '#0000FF');
+      grad.addColorStop(1, '#00008B');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(0, -20);
+      ctx.bezierCurveTo(20, -20, 40, 0, 40, 20);
+      ctx.bezierCurveTo(40, 40, 20, 60, 0, 60);
+      ctx.bezierCurveTo(-20, 60, -40, 40, -40, 20);
+      ctx.bezierCurveTo(-40, 0, -20, -20, 0, -20);
+      ctx.fill();
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(-20, -10, 5, 0, Math.PI * 2);
+      ctx.arc(20, -10, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#000000';
+      ctx.beginPath();
+      ctx.arc(-20, -10, 2, 0, Math.PI * 2);
+      ctx.arc(20, -10, 2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+      ctx.beginPath();
+      ctx.arc(-19, -11, 1, 0, Math.PI * 2);
+      ctx.arc(19, -11, 1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#00CED1';
+      ctx.beginPath();
+      ctx.moveTo(-20, 20 + Math.sin(phase) * 2);
+      ctx.quadraticCurveTo(-30, 30, -40, 20);
+      ctx.quadraticCurveTo(-30, 10, -20, 20);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(20, 20 + Math.cos(phase) * 2);
+      ctx.quadraticCurveTo(30, 30, 40, 20);
+      ctx.quadraticCurveTo(30, 10, 20, 20);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+      ctx.beginPath();
+      ctx.ellipse(0, 50, 30, 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function drawAttackEffect(type, x, y, phase) {
+      ctx.save();
+      ctx.translate(x, y);
+      if (type === 'fire') {
+        const grad = ctx.createLinearGradient(0, 0, 20, 0);
+        grad.addColorStop(0, 'rgba(255, 69, 0, 0.8)');
+        grad.addColorStop(1, 'rgba(255, 255, 0, 0.5)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(0, -10 + Math.sin(phase) * 2);
+        ctx.quadraticCurveTo(10, 0, 20, 10 + Math.cos(phase) * 2);
+        ctx.quadraticCurveTo(10, 20, 0, 10 + Math.sin(phase) * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+        ctx.beginPath();
+        ctx.arc(15 + Math.sin(phase) * 2, 5, 2, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (type === 'water') {
+        const grad = ctx.createLinearGradient(0, 0, 20, 0);
+        grad.addColorStop(0, 'rgba(0, 191, 255, 0.8)');
+        grad.addColorStop(1, 'rgba(0, 0, 255, 0.5)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(0, -10 + Math.cos(phase) * 2);
+        ctx.quadraticCurveTo(10, 0, 20, 10 + Math.sin(phase) * 2);
+        ctx.quadraticCurveTo(10, 20, 0, 10 + Math.cos(phase) * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+        ctx.beginPath();
+        ctx.arc(15 + Math.cos(phase) * 2, 5, 2, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (type === 'normal') {
+        ctx.fillStyle = 'rgba(128, 128, 128, 0.7)';
+        ctx.beginPath();
+        ctx.arc(10 + Math.sin(phase) * 2, 5, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#000000';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    function drawUI() {
+      // Background
+      ctx.fillStyle = '#ADD8E6';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // Health bars
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(50, 30, 100, 20);
+      ctx.fillRect(362, 30, 100, 20);
+      ctx.fillStyle = '#FF0000';
+      ctx.fillRect(52, 32, (playerMon.hp / playerMon.maxHP) * 96, 16);
+      ctx.fillRect(364, 32, (enemyMon.hp / enemyMon.maxHP) * 96, 16);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '16px Arial';
+      ctx.fillText(`${playerMon.name} HP: ${playerMon.hp}/${playerMon.maxHP}`, 50, 20);
+      ctx.fillText(`${enemyMon.name} HP: ${enemyMon.hp}/${enemyMon.maxHP}`, 362, 20);
+
+      // Move menu
+      if (gameState === 'menu') {
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 256, canvas.width, 128);
+        ctx.strokeStyle = '#000000';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(0, 256, canvas.width, 128);
+        ctx.fillStyle = '#000000';
+        ctx.font = '20px Arial';
+        ctx.fillText(message, 10, 280);
+        for (let i = 0; i < playerMon.moves.length; i++) {
+          let x = (i % 2) * 256 + 10;
+          let y = Math.floor(i / 2) * 40 + 300;
+          ctx.fillStyle = i === selectedMove ? '#FFFF00' : '#FFFFFF';
+          ctx.fillRect(x, y - 20, 236, 30);
+          ctx.fillStyle = '#000000';
+          ctx.strokeRect(x, y - 20, 236, 30);
+          ctx.fillText(playerMon.moves[i].name, x + 10, y);
+        }
+      } else if (gameState === 'gameOver') {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = '30px Arial';
+        ctx.fillText(message, 100, canvas.height / 2);
+      } else {
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 256, canvas.width, 128);
+        ctx.strokeStyle = '#000000';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(0, 256, canvas.width, 128);
+        ctx.fillStyle = '#000000';
+        ctx.font = '20px Arial';
+        ctx.fillText(message, 10, 280);
+      }
+    }
+
+    // Game logic
+    function calculateDamage(attacker, defender, move) {
+      if (Math.random() > move.accuracy) return 0; // Miss
+      let damage = move.power * (attacker.attack / defender.defense);
+      let effectiveness = 1;
+      if (move.type === 'fire' && defender.type === 'water') effectiveness = 0.5;
+      else if (move.type === 'water' && defender.type === 'fire') effectiveness = 2;
+      damage *= effectiveness;
+      return Math.round(damage);
+    }
+
+    function update() {
+      globalPhase += 0.05; // Animation cycle
+      playerMon.phase = globalPhase;
+      enemyMon.phase = globalPhase;
+
+      if (gameState === 'menu') {
+        if (keys.ArrowUp && selectedMove >= 2) selectedMove -= 2;
+        if (keys.ArrowDown && selectedMove < 2) selectedMove += 2;
+        if (keys.ArrowLeft && selectedMove % 2 === 1) selectedMove--;
+        if (keys.ArrowRight && selectedMove % 2 === 0) selectedMove++;
+        if (keys.Enter) {
+          let move = playerMon.moves[selectedMove];
+          gameState = 'playerTurn';
+          message = `${playerMon.name} used ${move.name}!`;
+          if (move.effect === 'lowerAttack') {
+            enemyMon.attack = Math.max(10, enemyMon.attack - 10);
+            message += ` ${enemyMon.name}'s Attack fell!`;
+          } else {
+            let damage = calculateDamage(playerMon, enemyMon, move);
+            enemyMon.hp = Math.max(0, enemyMon.hp - damage);
+            if (damage > 0) {
+              attackAnimation = { active: true, type: move.type, timer: 30, x: 400, y: 100 };
+            }
+            message += damage > 0 ? ` It dealt ${damage} damage!` : ' It missed!';
+          }
+          if (enemyMon.hp <= 0) {
+            gameState = 'gameOver';
+            message = `${enemyMon.name} fainted! You win!`;
+            return;
+          }
+          gameState = 'animate';
+        }
+      } else if (gameState === 'animate' && attackAnimation.active) {
+        attackAnimation.timer--;
+        if (attackAnimation.timer <= 0) {
+          attackAnimation.active = false;
+          gameState = 'enemyTurn';
+        }
+      } else if (gameState === 'enemyTurn') {
+        let move = enemyMon.moves[Math.floor(Math.random() * enemyMon.moves.length)];
+        message = `${enemyMon.name} used ${move.name}!`;
+        if (move.effect === 'lowerAttack') {
+          playerMon.attack = Math.max(10, playerMon.attack - 10);
+          message += ` ${playerMon.name}'s Attack fell!`;
+        } else {
+          let damage = calculateDamage(enemyMon, playerMon, move);
+          playerMon.hp = Math.max(0, playerMon.hp - damage);
+          if (damage > 0) {
+            attackAnimation = { active: true, type: move.type, timer: 30, x: 100, y: 200 };
+          }
+          message += damage > 0 ? ` It dealt ${damage} damage!` : ' It missed!';
+        }
+        if (playerMon.hp <= 0) {
+          gameState = 'gameOver';
+          message = `${playerMon.name} fainted! You lose!`;
+          return;
+        }
+        gameState = 'animate';
+      } else if (gameState === 'animate' && !attackAnimation.active) {
+        gameState = 'menu';
+        message = 'What will Flareon do?';
+      }
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      drawUI();
+      drawFlareon(100, 200, playerMon.phase);
+      drawAquion(400, 100, enemyMon.phase);
+      if (attackAnimation.active) {
+        drawAttackEffect(attackAnimation.type, attackAnimation.x, attackAnimation.y, globalPhase);
+      }
+    }
+
+    function gameLoop() {
+      update();
+      draw();
+      requestAnimationFrame(gameLoop);
+    }
+
+    gameLoop();
+  </script>
+</body>
+</html>
